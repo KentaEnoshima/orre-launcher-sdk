@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+case ${1:-} in
+    check|build)
+        [[ $# == 1 ]] || { echo "Usage: ./orre $1" >&2; exit 2; }
+        if [[ $1 == check ]]; then exec bash src/build.sh --check; fi
+        exec bash src/build.sh ;;
+    play) shift; exec bash src/play.sh "$@" ;;
+    *) exec python3 -B src/orre-sdk/sdk.py "$@" ;;
+esac

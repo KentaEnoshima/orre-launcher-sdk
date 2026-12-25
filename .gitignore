@@ -1,0 +1,9 @@
+/preview/
+/.deps/
+/discs/
+/local.env
+__pycache__/
+*.iso
+*.gcm
+*.3ds
+*.sav

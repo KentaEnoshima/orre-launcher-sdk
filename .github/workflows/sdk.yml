@@ -1,0 +1,78 @@
+name: SDK checks
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check scripts and starter
+        run: |
+          for script in orre src/*.sh src/orre-sdk/*.sh src/orre-sdk/template/*.sh; do
+            bash -n "$script"
+          done
+          ./orre validate
+          tag="v$(cat src/orre-sdk/VERSION)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          tools/check-version.sh "$tag"
+          ./orre init "$RUNNER_TEMP/orre-starter"
+          diff -u orre.json "$RUNNER_TEMP/orre-starter/orre.json"
+          diff -u src/build.sh "$RUNNER_TEMP/orre-starter/src/build.sh"
+          diff -u src/play.sh "$RUNNER_TEMP/orre-starter/src/play.sh"
+          diff -u LICENSE "$RUNNER_TEMP/orre-starter/src/orre-sdk/LICENSE"
+      - name: Run offline tests
+        run: python3 -B -m unittest discover -s src/orre-sdk/tests
+      - name: Verify the source bundle
+        run: |
+          ./orre package
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf preview/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP"/unpacked/*/orre validate
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package the tagged SDK
+        run: |
+          tools/check-version.sh "$GITHUB_REF_NAME"
+          name="orre-launcher-sdk-${GITHUB_REF_NAME#v}"
+          git archive --format=tar.gz --prefix="$name/" -o "$name.tar.gz" HEAD -- \
+            .gitattributes .gitignore LICENSE README.md CHANGELOG.md docs tools orre orre.json src
+          sha256sum "$name.tar.gz" > SHA256SUMS
+          tar -xzf "$name.tar.gz"
+          "$name/orre" validate
+          "$name/orre" init "$RUNNER_TEMP/release-test"
+          "$RUNNER_TEMP/release-test/orre" validate
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then flags+=(--prerelease); fi
+          notes="Download the SDK archive, extract it, and run \`./orre init ../my-quest\` from the extracted directory."
+          notes+=" [Changelog]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
+            --title "Orre Launcher SDK $GITHUB_REF_NAME" --notes "$notes" \
+            orre-launcher-sdk-*.tar.gz SHA256SUMS
