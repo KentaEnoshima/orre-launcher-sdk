@@ -6,6 +6,8 @@ Build and package an XD campaign for [Orre Launcher](https://github.com/chasem-d
 
 Start with Git, Bash and Python 3. Run these commands in a directory where you want both the SDK and your new project.
 
+For the beta 2 preview, use `--branch feature/managed-campaigns` in the clone command until the release tag is published.
+
 ```sh
 git clone --branch v1.0.0-beta.2 --depth 1 https://github.com/chasem-dev/orre-launcher-sdk.git
 cd orre-launcher-sdk
