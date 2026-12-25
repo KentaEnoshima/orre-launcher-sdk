@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: Check scripts and starter
         run: |
-          for script in orre src/*.sh src/orre-sdk/*.sh src/orre-sdk/template/*.sh; do
+          for script in orre src/orre-sdk/*.sh; do
             bash -n "$script"
           done
           ./orre validate
@@ -31,9 +31,8 @@ jobs:
           tools/check-version.sh "$tag"
           ./orre init "$RUNNER_TEMP/orre-starter"
           diff -u orre.json "$RUNNER_TEMP/orre-starter/orre.json"
-          diff -u src/build.sh "$RUNNER_TEMP/orre-starter/src/build.sh"
-          diff -u src/play.sh "$RUNNER_TEMP/orre-starter/src/play.sh"
-          diff -u LICENSE "$RUNNER_TEMP/orre-starter/src/orre-sdk/LICENSE"
+          ./orre validate "$RUNNER_TEMP/orre-starter"
+          test ! -e "$RUNNER_TEMP/orre-starter/orre"
       - name: Run offline tests
         run: python3 -B -m unittest discover -s src/orre-sdk/tests
       - name: Verify the source bundle
@@ -41,7 +40,7 @@ jobs:
           ./orre package
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xzf preview/*.tar.gz -C "$RUNNER_TEMP/unpacked"
-          "$RUNNER_TEMP"/unpacked/*/orre validate
+          ./orre validate "$RUNNER_TEMP"/unpacked/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -64,7 +63,7 @@ jobs:
           tar -xzf "$name.tar.gz"
           "$name/orre" validate
           "$name/orre" init "$RUNNER_TEMP/release-test"
-          "$RUNNER_TEMP/release-test/orre" validate
+          "$name/orre" validate "$RUNNER_TEMP/release-test"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

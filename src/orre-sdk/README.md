@@ -1,17 +1,15 @@
 # Orre Launcher SDK project guide
 
-The [standalone SDK](https://github.com/chasem-dev/orre-launcher-sdk) provides the XD campaign recipe. Each project keeps a reviewed copy of the SDK. Use Bash from the project root.
+Keep the SDK separate from campaign repositories. Run these commands from the trusted SDK checkout.
 
 | Command | Result |
 | --- | --- |
-| `./orre init ../my-quest` | Create a separate project in a new directory. |
-| `./orre validate` | Check the manifest and required source files offline. |
-| `./orre check` | Prepare the pinned engine, verify the export and run project checks. |
-| `./orre build` | Run checks, generate assets, compile the engine and verify installed files. |
-| `./orre play` | Verify the required inputs and outputs, then launch with a separate profile. |
-| `./orre package` | Bundle committed source into `preview/<id>-<version>.tar.gz`. |
-
-To inspect another project's manifest without running its scripts or reading its local settings, use `./orre validate ../my-quest` from a trusted SDK checkout. Validation cannot establish whether native code or scripts are safe.
+| `./orre init ../my-quest` | Create a project without executable scripts. |
+| `./orre validate ../my-quest` | Inspect the manifest and allowed source paths offline. |
+| `./orre check ../my-quest` | Confirm the overlays match the pinned engine. |
+| `./orre build ../my-quest` | Compile the game and verify the declared files. |
+| `./orre play ../my-quest` | Start the game using its separate profile. |
+| `./orre package ../my-quest` | Export committed campaign files to `preview/<id>-<version>.tar.gz`. |
 
 ## Build tools
 
@@ -44,11 +42,9 @@ pacman -S --needed git make util-linux mingw-w64-x86_64-gcc mingw-w64-x86_64-cma
     mingw-w64-x86_64-python-pillow mingw-w64-x86_64-python-cffi
 ```
 
-Campaigns with custom tools may require additional dependencies. For example, Shadow Legacy uses Node.js for its asset generators.
-
 ## Manifest and inputs
 
-In `orre.json`, set `sdkRelease` to the exact version in `src/orre-sdk/VERSION`. Use `sdkVersion` 1, `engine` of `xd` and `recipe` of `campaign`. Set a nonempty `name`, a lowercase hyphenated `id`, a `major.minor.patch` version and a `status` of `development`, `early-access` or `stable`.
+In `orre.json`, set `sdkRelease` to the exact version in `src/orre-sdk/VERSION`. Use `sdkVersion` 1, `engine` of `xd` and `recipe` of `managed`. Set a nonempty `name`, a lowercase hyphenated `id`, a `major.minor.patch` version and a `status` of `development`, `early-access` or `stable`.
 
 Declare input keys in `inputs.check`, `inputs.build` and `inputs.play`. Build must include all images used for checks or play. Play requires XD and cannot require a cartridge. The SDK checks image headers before each phase.
 
@@ -58,19 +54,13 @@ Declare input keys in `inputs.check`, `inputs.build` and `inputs.play`. Build mu
 | `colosseum` | US Colosseum, revision 0 | `discs/GC6E01.iso` | `ORRE_COLOSSEUM` |
 | `ultra` | Decrypted Ultra Sun or Ultra Moon | `discs/ultra.3ds` | `ORRE_ULTRA` |
 
-Put machine-specific shell assignments in the ignored `local.env` file. Use absolute paths. The starter needs only XD. Set `ORRE_PROFILE` to override the default `~/.local/share/<id>-xd` directory.
+Set absolute paths in your shell. The SDK ignores project `local.env` files. Set `ORRE_PROFILE` to override the default `~/.local/share/<id>-xd` directory.
 
 ## Customize a campaign
 
-1. In `src/build.sh`, change the temporary engine export in `$work` before `orre_sources` records which files to compile. Keep the original campaign source and tools in `src/`.
-2. Add logic tests before the check-only exit. Generate runtime assets under `$game` before `orre_compile` installs the executable.
-3. List each required generated file in `outputs` relative to `preview/`, for example `art/town.bin`. The SDK checks for a nonempty file at each path. It checks the executable separately.
-4. Add campaign-specific environment settings in `src/play.sh`. Test the build and launch with your own images.
+1. Copy an existing source file from the pinned engine into the matching path under `src/host/`. For example, edit `src/host/xd/coop.c` to replace `host/xd/coop.c` in a disposable export. Only existing `.c`, `.h` and `.inc` files are supported.
+2. Add data under `src/assets/` and declare each file in `outputs`. For example, `src/assets/port/map.bin` becomes `assets/port/map.bin` in the manifest and in the game's working directory. Supported types are `.png`, `.bin`, `.dat` and `.rgba`.
+3. Use letters, digits, underscores and hyphens in path components. Use regular files without executable bits or symlinks. Keep project documentation and optional catalog artwork outside `src/`.
+4. Test with the same SDK release as the launcher. The recipe has no project-defined shell commands, Python tools or startup hooks. Projects needing new engine features should request an SDK change.
 
-## Package and update
-
-Run `./orre package` from the root of a Git repository with the project source committed. The archive contains `src/`, `orre`, `orre.json` and standard launch scripts, Git settings, README and license files when present. Review all tracked files before sharing. Filename checks cannot detect every private or generated file.
-
-To update the SDK, create a fresh starter from a reviewed release. Compare its `orre` and `src/orre-sdk/` with your copies and port relevant template changes into your build and play scripts. Update `sdkRelease` to match the new SDK. Keep your project ID, campaign version and campaign changes. Run validation, checks, build and play before committing the upgrade.
-
-The MIT notice in the SDK directory covers the SDK and supplied starter code. Keep it with your project and license your original work separately.
+Native code is unrestricted once running. Review all changes, including headers, before approving any revision. Build only in your own development workspace. Never accept a pre-populated `.deps` or `preview` folder from another project. The launcher fetches Git objects and stages only the approved source types into its own build area.

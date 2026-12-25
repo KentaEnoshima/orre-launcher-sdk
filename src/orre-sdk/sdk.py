@@ -14,10 +14,11 @@ VERSION = (SDK / "VERSION").read_text(encoding="utf-8").strip()
 API = 1
 RELEASE = r"([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.([1-9][0-9]*))?"
 SOURCES = {"xd": "GXXE01", "colosseum": "GC6E01", "ultra": "Ultra Sun or Ultra Moon"}
-REQUIRED = ("orre", "src/build.sh", "src/play.sh", "src/orre-sdk/campaign.sh", "src/orre-sdk/xd.sh",
-            "src/orre-sdk/sdk.py", "src/orre-sdk/sync_tree.py")
+HOST = r"host/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:c|h|inc)"
+ASSET = r"assets/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:bin|dat|png|rgba)"
 PHASES = ("check", "build", "play")
 ID = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+RESERVED = r"con|prn|aux|nul|com[0-9]|lpt[0-9]|colosseum|xd|legacy|constructor|shadow-legacy"
 
 
 def require(condition, message):
@@ -40,22 +41,19 @@ def check_release(release):
 
 
 def project(root):
+    require(not (root / "orre.json").is_symlink(), "Unexpected manifest link")
     data = json.loads((root / "orre.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
-    fields = {"sdkVersion", "id", "name", "version", "status", "engine", "recipe", "inputs", "outputs"}
-    require(isinstance(data, dict) and set(data) - {"sdkRelease"} == fields,
+    fields = {"sdkRelease", "sdkVersion", "id", "name", "version", "status", "engine", "recipe", "inputs", "outputs"}
+    require(isinstance(data, dict) and set(data) == fields,
             f"Expected fields: {', '.join(sorted(fields))}")
     require(type(data["sdkVersion"]) is int and data["sdkVersion"] == API, f"Expected sdkVersion {API}")
-    # Before the first GitHub release, v1 snapshots had neither a pin nor a VERSION file.
-    version_file = root / "src/orre-sdk/VERSION"
-    if "sdkRelease" in data or version_file.exists():
-        require("sdkRelease" in data, "Set sdkRelease in orre.json to match the bundled SDK.")
-        check_release(data["sdkRelease"])
-        require(version_file.is_file() and not version_file.is_symlink() and
-                version_file.read_text(encoding="utf-8").strip() == data["sdkRelease"],
-                f"Expected bundled SDK {data['sdkRelease']}. Restore the pinned SDK or update the project.")
-    require(data["engine"] == "xd" and data["recipe"] == "campaign", "Expected the XD campaign recipe")
-    require(isinstance(data["id"], str) and re.fullmatch(ID, data["id"]), "Invalid project id")
-    require(isinstance(data["name"], str) and data["name"].strip(), "Missing project name")
+    check_release(data["sdkRelease"])
+    require(data["sdkRelease"] == VERSION, f"Expected SDK {VERSION}")
+    require(data["engine"] == "xd" and data["recipe"] == "managed", "Expected the XD campaign recipe")
+    require(isinstance(data["id"], str) and re.fullmatch(ID, data["id"]) and len(data["id"]) <= 64, "Invalid project id")
+    require(isinstance(data["name"], str) and data["name"].strip() and len(data["name"]) <= 65
+            and not re.search(r"[\x00-\x1f]", data["name"]), "Invalid project name")
+    require(not re.fullmatch(RESERVED, data["id"]), "Reserved project ID")
     require(isinstance(data["version"], str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", data["version"]),
             "Expected a major.minor.patch version")
     require(data["status"] in ("development", "early-access", "stable"), "Unknown release status")
@@ -69,13 +67,45 @@ def project(root):
             and set(inputs["build"]) >= set(inputs["play"] + inputs["check"]),
             "Build inputs must cover check and play. Play needs XD and cannot require Ultra.")
     require(isinstance(data["outputs"], list), "Expected an outputs list")
-    for name in data["outputs"]:
-        require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", name),
-                f"Invalid preview output: {name}")
-    for name in REQUIRED:
-        file = root / name
-        require(file.is_file() and not file.is_symlink() and file.stat().st_size, f"Missing {name}")
+    require(all(isinstance(name, str) and re.fullmatch(ASSET, name) for name in data["outputs"]),
+            "Outputs must be data files in assets/")
+    require(len(set(data["outputs"])) == len(data["outputs"]), "Duplicate output")
+    sources(root, data)
     return data
+
+
+def sources(root, data):
+    """Only native overlays and declared data enter the build. No tools or symlinks."""
+    result = {}
+    base = root / "src"
+    require(not base.is_symlink(), "Unexpected project link")
+    require(not (root / "preview").is_symlink() and not (root / ".deps").is_symlink(), "Unexpected build link")
+    for file in base.rglob("*"):
+        name = file.relative_to(base).as_posix()
+        if root == SDK.parent.parent and (file == SDK or SDK in file.parents):
+            continue
+        require(not file.is_symlink(), f"Unexpected link: {name}")
+        if file.is_dir():
+            continue
+        require(file.is_file() and (re.fullmatch(HOST, name) or re.fullmatch(ASSET, name)),
+                f"Unsupported source: {name}")
+        result[name] = file
+    require({k for k in result if k.startswith("assets/")} == set(data["outputs"]),
+            "List every file under src/assets in outputs")
+    return result
+
+
+def overlay(root, data, work):
+    for name, file in sources(root, data).items():
+        target = work / name if name.startswith("host/") else root / "preview" / name
+        base = work if name.startswith("host/") else root
+        require(all(not (base / part).is_symlink() for part in [target.relative_to(base),
+                *target.relative_to(base).parents]), f"Unexpected link in {name}")
+        if name.startswith("host/"):
+            require(target.is_file(), f"Unknown engine source: {name}")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, target)
 
 
 def check_input(key):
@@ -101,30 +131,21 @@ def verify_outputs(root, data):
     exe = data["id"] + "-xd" + (".exe" if os.getenv("ORRE_WINDOWS") else "")
     for name in [exe] + data["outputs"]:
         file = root / "preview" / name
-        require(file.is_file() and file.stat().st_size, f"Missing preview/{name}. Run ./orre build.")
+        require(not file.is_symlink() and file.is_file() and file.stat().st_size, f"Missing preview/{name}. Run ./orre build.")
 
 
 def init(directory):
     slug = directory.name
-    require(re.fullmatch(ID, slug), "Use a lowercase project id, e.g. my-quest")
+    require(re.fullmatch(ID, slug) and len(slug) <= 64 and not re.fullmatch(RESERVED, slug),
+            "Use a lowercase project id, e.g. my-quest")
     require(SDK not in directory.resolve().parents, "Create the project outside the SDK folder")
     directory.mkdir()
-    sdk = directory / "src/orre-sdk"
-    sdk.mkdir(parents=True)
-    for name in ("VERSION", "sdk.py", "campaign.sh", "sync_tree.py", "xd.sh", "README.md",
-                 "template/build.sh", "template/play.sh", "tests/test_sdk.py"):
-        (sdk / name).parent.mkdir(exist_ok=True)
-        shutil.copy2(SDK / name, sdk / name)
-    # Keep the SDK notice with the SDK, separate from the creator's own license.
-    notice = SDK / "LICENSE"
-    shutil.copy2(notice if notice.exists() else SDK.parent.parent / "LICENSE", sdk / "LICENSE")
-    shutil.copy2(SDK.parent.parent / "orre", directory / "orre")
-    (directory / ".gitattributes").write_text("/orre text eol=lf\n*.sh text eol=lf\n", encoding="utf-8")
-    for script in ("build.sh", "play.sh"):
-        shutil.copy2(sdk / "template" / script, directory / "src" / script)
+    (directory / "src/host").mkdir(parents=True)
+    (directory / "src/assets").mkdir()
+    (directory / ".gitattributes").write_text("*.c text eol=lf\n*.h text eol=lf\n", encoding="utf-8")
     data = {
         "sdkVersion": API, "sdkRelease": VERSION, "id": slug, "name": slug.replace("-", " ").title(),
-        "version": "0.1.0", "status": "development", "engine": "xd", "recipe": "campaign",
+        "version": "0.1.0", "status": "development", "engine": "xd", "recipe": "managed",
         "inputs": {"check": [], "build": ["xd"], "play": ["xd"]}, "outputs": [],
     }
     (directory / "orre.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -132,44 +153,33 @@ def init(directory):
         "/preview/\n/.deps/\n/discs/\n/local.env\n__pycache__/\n*.iso\n*.gcm\n*.3ds\n*.sav\n", encoding="utf-8")
     (directory / "discs").mkdir()
     project(directory)
-    print(f"Created {directory}. See src/orre-sdk/README.md to start building.")
+    print(f"Created {directory}. Use the SDK to validate and build this project.")
 
 
 def package(root, data):
-    """Ship only committed source and the SDK. Never walk the player's working files."""
+    """Package committed campaign files without the SDK or local build output."""
     def git(*args):
         return subprocess.check_output(["git", "-C", str(root), *args])
 
     require(not git("rev-parse", "--show-prefix").strip(), "Initialize Git at the project root")
     commit = git("rev-parse", "--verify", "HEAD").decode().strip()
-    entries = {"orre", "orre.json", "src", "README.md", ".gitignore", "build.sh", "play.sh",
-               "build.cmd", "play.cmd", ".gitattributes", "LICENSE"}
-    require(not git("status", "--porcelain", "--untracked-files=all", "--", *sorted(entries)),
-            "Commit your project source before packaging")
-    links = {"build.sh": "src/build.sh", "play.sh": "src/play.sh", "src/README.md": "../README.md"}
+    entries = {"orre.json", "src", "README.md", ".gitignore", ".gitattributes", "LICENSE"}
     selected = set()
-    for entry in git("ls-tree", "-rz", commit).split(b"\0"):
+    for entry in git("ls-tree", "-rz", commit).split(b"\x00"):
         if not entry:
             continue
         meta, name = entry.decode().split("\t", 1)
-        parts = name.split("/")
-        if parts[0] not in entries:
+        if name.split("/")[0] not in entries:
             continue
-        mode, _, oid = meta.split()
-        if mode == "120000":
-            require(name in links and git("cat-file", "blob", oid).decode() == links[name],
-                    f"Unexpected symlink: {name}")
-        else:
-            require(mode in ("100644", "100755"), f"Unexpected Git entry: {name}")
-        require(not any(p.lower() in (".deps", "discs", "preview", "__pycache__", ".env", "local.env")
-                        or p.lower().startswith(".env.") for p in parts)
-                and not name.lower().endswith((".iso", ".gcm", ".3ds", ".cci", ".cxi", ".cia", ".rvz",
-                                              ".wbfs", ".sav", ".gci", ".key", ".pem", ".env", ".pyc")),
-                f"Remove private or generated file: {name}")
+        if name.startswith("src/"):
+            if root == SDK.parent.parent and name.startswith("src/orre-sdk/"):
+                continue
+            require(re.fullmatch(HOST, name[4:]) or re.fullmatch(ASSET, name[4:]),
+                    f"Remove unsupported source: {name}")
+        require(meta.startswith("100644 "), f"Expected regular data: {name}")
         selected.add(name)
-    require(set(REQUIRED) | {"orre.json"} <= selected, "Commit the SDK and project files first")
-    require("src/orre-sdk/VERSION" in selected, "Commit the SDK version first")
-    require("src/orre-sdk/LICENSE" in selected or "LICENSE" in selected, "Commit the SDK license first")
+    require("orre.json" in selected, "Commit the project manifest first")
+    require(not git("status", "--porcelain", "--", "orre.json", "src"), "Commit your project source before packaging")
     stem = f'{data["id"]}-{data["version"]}'
     preview = root / "preview"
     preview.mkdir(exist_ok=True)
@@ -177,7 +187,7 @@ def package(root, data):
     with tempfile.TemporaryDirectory(dir=preview) as tmp:
         archive = Path(tmp) / target.name
         subprocess.run(["git", "-C", str(root), "archive", "--format=tar.gz", "--prefix=" + stem + "/",
-                        "--output=" + str(archive), commit, "--", *sorted({s.split("/")[0] for s in selected})],
+                        "--output=" + str(archive), commit, "--", *sorted(selected)],
                        check=True)
         os.replace(archive, target)
     print(target)
@@ -187,26 +197,32 @@ def main():
     check_release(VERSION)
     cli = argparse.ArgumentParser(description="Orre SDK · XD campaigns")
     cli.add_argument("--version", action="version", version=f"Orre Launcher SDK {VERSION}")
-    cli.add_argument("action", choices=["validate", "init", "package", "check", "build", "play", "verify"])
+    cli.add_argument("action", choices=["validate", "init", "package", "check", "build", "play", "verify", "overlay"])
     cli.add_argument("directory", nargs="?")
+    cli.add_argument("work", nargs="?")
     args = cli.parse_args()
+    require(bool(args.work) == (args.action == "overlay"), "Only overlay requires a work directory")
     root = SDK.parent.parent
     if args.action == "init":
         require(args.directory, "Usage: ./orre init <new-project-folder>")
         return init(Path(args.directory).absolute())
     if args.directory:
-        require(args.action == "validate", "Run the command in your project folder")
         root = Path(args.directory).resolve()
     data = project(root)
+    if args.action == "overlay":
+        return overlay(root, data, Path(args.work))
     if args.action == "package":
         return package(root, data)
     if args.action in PHASES:
+        if (root / ".git").exists():
+            tracked = subprocess.check_output(["git", "-C", str(root), "ls-files", "--", "preview", ".deps"])
+            require(not tracked, "Remove tracked tools and build output before using the SDK")
         for key in data["inputs"][args.action]:
             check_input(key)
     if args.action in ("play", "verify"):
         verify_outputs(root, data)
     if args.action == "validate":
-        print(f'{data["name"]} {data["version"]} · Orre SDK {data.get("sdkRelease", "v1 snapshot")} · XD campaign')
+        print(f'{data["name"]} {data["version"]} · Orre SDK {data["sdkRelease"]} · XD campaign')
     else:
         print(data["id"])
 

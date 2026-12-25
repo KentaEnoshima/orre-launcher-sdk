@@ -152,5 +152,5 @@ orre_compile() {
             install -m 0755 "$work/$target_exe" "$game/$target_exe"
         fi
     } 8>"$tree.lock"
-    python3 -B "$sdk/sdk.py" verify >/dev/null
+    orre_manifest verify >/dev/null
 }

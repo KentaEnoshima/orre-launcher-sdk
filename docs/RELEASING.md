@@ -7,8 +7,7 @@ Like [sms-mod-sdk](https://github.com/chasem-dev/sms-mod-sdk), the SDK uses `vX.
 - A major version changes the launcher contract. Coordinate a new major with the launcher before publishing campaigns that require it.
 - A minor version adds compatible features. Test those features in numbered betas before declaring them stable. A feature introduced in beta may change in the next beta.
 - A patch fixes the existing recipe, tools or documentation.
-- A campaign pins a specific SDK release and commits the matching SDK source. The launcher pins a reviewed campaign commit. Changing a tag or swapping files locally is no substitute for reviewing that source.
-- The initial Shadow Legacy snapshot predates GitHub tags. The validator recognizes its v1 manifest without a release pin only when the bundled SDK also has no VERSION file. New projects must include both.
+- A managed campaign pins the SDK version in its manifest. The launcher bundles the runtime from the matching SDK release. Changes to the recipe require a launcher update.
 
 ## Cut a release
 
@@ -28,4 +27,4 @@ The tag workflow checks the version and runs the offline tests on Linux and macO
 
 ## Update a campaign
 
-Use a clean checkout of the chosen SDK tag to generate a starter. Review changes to `orre`, `src/orre-sdk/` and the project scripts. Update the campaign's `sdkRelease`, preserving its own version and ID. Test the campaign with the required images. Commit the SDK copy with the project, then update the launcher's approved campaign revision after review.
+Install the reviewed SDK alongside the project. Move native replacements to `src/host` and declared data to `src/assets`. Remove the old project SDK, shell scripts and command wrappers. Set `recipe` to `managed`, update `sdkRelease` and validate from the SDK folder. Review and test before publishing a new project commit. The launcher team registers the exact commit manually.

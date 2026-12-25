@@ -27,7 +27,7 @@ class Campaign(unittest.TestCase):
 
     def test_starter(self):
         (self.root / "local.env").write_text("touch sourced")
-        subprocess.run(["bash", "orre", "validate"], cwd=self.root, check=True)
+        subprocess.run(["bash", str(sdk.SDK.parent.parent / "orre"), "validate", str(self.root)], check=True)
         self.assertFalse((self.root / "sourced").exists())
         self.assertEqual(self.data["id"], "test-quest")
         with self.assertRaises(FileExistsError):
@@ -35,24 +35,45 @@ class Campaign(unittest.TestCase):
         with self.assertRaises(ValueError):
             sdk.init(self.root.parent / "Bad Project")
 
-    def test_sdk_notice_stays_separate_from_campaign_license(self):
-        notice = self.root / "src/orre-sdk/LICENSE"
-        self.assertIn("MIT License", notice.read_text())
-        self.assertFalse((self.root / "LICENSE").exists())
-        (self.root / "LICENSE").write_text("Campaign license")
-        child = self.root.parent / "another-game"
-        subprocess.run(["bash", "orre", "init", str(child)], cwd=self.root, check=True)
-        self.assertFalse((child / "LICENSE").exists())
-        self.assertEqual((child / "src/orre-sdk/LICENSE").read_bytes(), notice.read_bytes())
-        self.assertEqual(sdk.project(child)["id"], "another-game")
+    def test_scriptless_starter(self):
+        for name in ("orre", "src/orre-sdk", "src/build.sh", "src/play.sh", "build.sh", "play.sh", "LICENSE"):
+            self.assertFalse((self.root / name).exists())
+        for name in ("src/build.sh", "src/play.sh", "src/host/tool.py", "src/assets/inject.dll", "src/host/CMakeLists.txt"):
+            path = self.root / name
+            path.write_text("unexpected")
+            with self.assertRaisesRegex(ValueError, "Unsupported source"):
+                sdk.project(self.root)
+            path.unlink()
 
-    def test_starter_has_stable_script_line_endings(self):
-        attributes = (self.root / ".gitattributes").read_text()
-        self.assertIn("/orre text eol=lf", attributes)
-        self.assertIn("*.sh text eol=lf", attributes)
-        for name in ("build.sh", "play.sh"):
-            script = self.root / "src" / name
-            self.assertEqual(script.read_bytes(), (sdk.SDK / "template" / name).read_bytes())
+    def test_overlay_uses_existing_sources_and_declared_data(self):
+        work = self.root.parent / "engine"
+        (work / "host").mkdir(parents=True)
+        (self.root / "src/host/game.c").write_text("int demo;")
+        (self.root / "src/assets/map.bin").write_bytes(b"map")
+        with self.assertRaisesRegex(ValueError, "List every"):
+            sdk.project(self.root)
+        self.data["outputs"] = ["assets/map.bin"]
+        self.file.write_text(json.dumps(self.data))
+        with self.assertRaisesRegex(ValueError, "Unknown engine source"):
+            sdk.overlay(self.root, sdk.project(self.root), work)
+        (work / "host/game.c").touch()
+        sdk.overlay(self.root, sdk.project(self.root), work)
+        self.assertEqual((work / "host/game.c").read_text(), "int demo;")
+        self.assertEqual((self.root / "preview/assets/map.bin").read_bytes(), b"map")
+        (self.root / "src/host/other.c").symlink_to(self.file)
+        with self.assertRaisesRegex(ValueError, "Unexpected link"):
+            sdk.project(self.root)
+
+    def test_tracked_tools_cannot_run(self):
+        self.git("init", "-q")
+        binary = self.root / ".deps/venv/bin/python"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("exit 73")
+        self.git("add", "-f", ".deps")
+        result = subprocess.run(["bash", str(sdk.SDK.parent.parent / "orre"), "check", str(self.root)],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Remove tracked tools", result.stderr)
 
     def test_version_pin(self):
         self.assertEqual(self.data["sdkRelease"], sdk.VERSION)
@@ -61,16 +82,14 @@ class Campaign(unittest.TestCase):
         for invalid in (None, 1, "latest", "1.0", "1.02.3", "1.0.0-beta.0", "1.2.3-beta.1", "2.0.0"):
             with self.subTest(version=invalid), self.assertRaises(ValueError):
                 sdk.check_release(invalid)
-        version_file = self.root / "src/orre-sdk/VERSION"
-        version_file.write_text("1.99.0")
-        with self.assertRaisesRegex(ValueError, "Expected bundled SDK"):
+        self.data["sdkRelease"] = "1.99.0"
+        self.file.write_text(json.dumps(self.data))
+        with self.assertRaisesRegex(ValueError, "Expected SDK"):
             sdk.project(self.root)
         self.data.pop("sdkRelease")
         self.file.write_text(json.dumps(self.data))
-        with self.assertRaisesRegex(ValueError, "Set sdkRelease"):
+        with self.assertRaisesRegex(ValueError, "sdkRelease"):
             sdk.project(self.root)
-        version_file.unlink()
-        self.assertEqual(sdk.project(self.root)["sdkVersion"], 1)
 
     def test_bad_manifest(self):
         for key, value in [("sdkVersion", True), ("sdkVersion", 2), ("id", "../test"),
@@ -131,10 +150,10 @@ class Campaign(unittest.TestCase):
         sdk.package(self.root, self.data)
         with tarfile.open(self.root / "preview/test-quest-0.1.0.tar.gz") as archive:
             names = archive.getnames()
-            self.assertIn("test-quest-0.1.0/orre", names)
+            self.assertIn("test-quest-0.1.0/orre.json", names)
             self.assertIn("test-quest-0.1.0/.gitattributes", names)
             self.assertEqual(archive.extractfile("test-quest-0.1.0/LICENSE").read(), b"Campaign license")
-            self.assertIn(b"MIT License", archive.extractfile("test-quest-0.1.0/src/orre-sdk/LICENSE").read())
+            self.assertFalse(any(name.endswith(("/orre", ".sh", ".py")) for name in names))
             self.assertFalse(any(name.endswith(("local.env", "/data", "/cache", "/save", ".txt")) for name in names))
         (self.root / "src/leak.3ds").touch()
         self.git("add", "-f", "src/leak.3ds")

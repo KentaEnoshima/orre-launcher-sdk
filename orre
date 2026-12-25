@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$(realpath "$0")")"
+# Run this command from the SDK installation, never from a downloaded campaign.
+sdk=$(dirname "$(realpath "$0")")/src/orre-sdk
 case ${1:-} in
-    check|build)
-        [[ $# == 1 ]] || { echo "Usage: ./orre $1" >&2; exit 2; }
-        if [[ $1 == check ]]; then exec bash src/build.sh --check; fi
-        exec bash src/build.sh ;;
-    play) shift; exec bash src/play.sh "$@" ;;
-    *) exec python3 -B src/orre-sdk/sdk.py "$@" ;;
+    check|build|play)
+        [[ $# -le 2 ]] || { echo 'Usage: orre check|build|play [directory]' >&2; exit 2; }
+        project=$(realpath "${2:-"$sdk/../.."}")
+        cd "$sdk"
+        exec bash "$sdk/run.sh" "$1" "$project" ;;
+    *) exec python3 -I -B "$sdk/sdk.py" "$@" ;;
 esac

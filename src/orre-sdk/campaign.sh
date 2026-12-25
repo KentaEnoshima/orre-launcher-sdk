@@ -1,6 +1,6 @@
-# Shared by SDK projects' src/build.sh and src/play.sh. Set project to the checkout root.
+# The caller sets project and sdk separately. Only the SDK supplies tools.
+orre_manifest() { python3 -I -B "$sdk/sdk.py" "$1" "$project"; }
 orre_init() {
-    sdk="$project/src/orre-sdk"
     game="$project/preview"
     deps=${ORRE_DEPS:-"$project/.deps"}
     tree=${ORRE_TREE:-"$deps/tree/xd"}
@@ -15,7 +15,7 @@ orre_init() {
         ORRE_ULTRA=$(cygpath -m "$ORRE_ULTRA")
     fi
     export ORRE_WINDOWS
-    orre_id=$(python3 -B "$sdk/sdk.py" "$1")
+    orre_id=$(orre_manifest "$1")
     orre_id=${orre_id%$'\r'}
     exe=$orre_id-xd${ORRE_WINDOWS:+.exe}
     export ORRE_PROFILE=${ORRE_PROFILE:-"$HOME/.local/share/$orre_id-xd"}
