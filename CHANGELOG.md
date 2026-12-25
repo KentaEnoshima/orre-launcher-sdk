@@ -5,7 +5,7 @@
 ### 1.0.0-beta.2
 
 - Keep the build and launch commands in the SDK. Generated projects no longer contain a shell entry point, startup scripts or their own SDK copy.
-- Use the managed recipe for native engine source replacements and declared data files. Reject unrecognized files, links and manifest commands.
+- Register one game with XD using a versioned C interface, named levels and optional engine callbacks. Reject unrecognized files, links and manifest commands.
 - Pass the campaign folder to the SDK command for validation, building, playing and packaging. Beta 1 projects need migration.
 
 ### 1.0.0-beta.1

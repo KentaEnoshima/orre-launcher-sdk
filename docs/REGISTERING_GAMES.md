@@ -1,0 +1,35 @@
+# Registering a game on the XD engine
+
+There are two registration steps. The launcher team reviews a public source revision for the Orre Expanded shelf. The executable compiled from that revision registers one game with XD at startup. Each game gets a separate executable and save profile. Ordinary XD builds never install these hooks.
+
+## Start a new game
+
+Run the following from the SDK checkout. Use a new directory for each project.
+
+```sh
+./orre init ../my-quest
+./orre validate ../my-quest
+./orre check ../my-quest
+./orre build ../my-quest
+./orre play ../my-quest
+```
+
+Set `ORRE_XD` to your US disc image before building. The starter keeps XD's title and gameplay until you override them. The launcher supplies its own SDK. Authors use a separate SDK checkout to run the same recipe. Do not distribute a toolchain, executable or installer.
+
+## The entry point
+
+[The starter](../src/game.c) defines `orre_game()` in `src/game.c`. Return a descriptor and level table with static lifetime. The SDK supplies `orre_game.h` and generates `ORRE_GAME_ID` from the validated manifest. A mismatched ID or API version, undersized descriptor, duplicate level ID, missing start level or rejected boot fails startup.
+
+* `start` is the first registered level. Its loader receives `"boot"` before XD starts its game loop. Use it to initialize state. Defer requests for actors and graphics until the field is ready.
+* Set `field_floor` to a valid XD floor to redirect the native title request. Returning zero from the field update lets XD handle that tick. Returning nonzero consumes the tick.
+* `orre_enter("harbor", "west-door")` looks up a level by its stable string ID and calls its loader with the game-local integer key and named entrance. A successful load sets `orre_current()`. Check the door and resources before mutating the world. If the loader refuses, the registry retains the previous level. It cannot undo your own side effects. Recursive loads are rejected.
+* `leave_floor` releases floor resources. Use `battle_return` to consume the native encounter ID and result. Returning from battle does not trigger the arrival loader again. Keep progress and inventory in your game's own save data. Store stable location IDs or explicitly mapped persistent keys, never memory addresses.
+* `render` may replace an XD model pass. Return zero for the original drawing. The particle and stereo mixing callbacks are optional. The mixer runs on the audio path and must avoid blocking or accessing mutable game state without synchronization.
+
+See the [C API](../src/orre-sdk/orre_game.h) and [tested two-level example](../src/orre-sdk/tests/test_registration.py). Run with `ORRE_TRACE=1` to log transitions and battle returns.
+
+## Publish and review
+
+Keep the ID permanent. Put additional headers in `src/game/`, assets in `src/assets/` and optional shelf artwork outside `src/`. Commit the manifest and game files, then run `./orre package ../my-quest` to inspect a source bundle. Publish a public HTTPS Git repository and give the launcher maintainers its exact commit. There is no automatic listing or update.
+
+The launcher fetches Git objects and stages only permitted source and data. Commands, symlinks, prebuilt binaries and project SDK copies cannot supply build steps. The compiled game is native code with the player's privileges. Review all native code on every update. Shadow Legacy's asset generators have an additional first-party approval in the launcher. New games cannot request that adapter or install their own generators.

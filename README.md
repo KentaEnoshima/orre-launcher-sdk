@@ -1,6 +1,6 @@
 # Orre Launcher SDK
 
-Build and package an XD campaign for [Orre Launcher](https://github.com/chasem-dev/orre-launcher). This repository includes the `orre` command, the XD build recipe and a working starter. You can create a project without downloading Shadow Legacy or installing the launcher.
+Register, build and package a game on the XD engine for [Orre Launcher](https://github.com/chasem-dev/orre-launcher). This repository includes the `orre` command, the XD build recipe and a working starter. You can create a project without downloading Shadow Legacy or installing the launcher.
 
 ## Create your first campaign
 
@@ -27,14 +27,16 @@ Install the [platform tools](src/orre-sdk/README.md#build-tools) and supply your
 ./orre play ../my-quest
 ```
 
-The first build downloads the pinned engine and tools. The starter runs the unmodified XD engine. Your compiled game lives under `preview/` and your save profile defaults to `~/.local/share/my-quest-xd`.
+The first build downloads the pinned engine and tools. The starter registers its title and keeps normal XD gameplay. Your compiled game lives under `preview/` and your save profile defaults to `~/.local/share/my-quest-xd`.
 
 ### Make it yours
+
+Follow [Registering a game](docs/REGISTERING_GAMES.md) for the versioned C interface, level loading, battle returns, rendering and publication.
 
 | File | What to change |
 | --- | --- |
 | [orre.json](orre.json) | Set the display name, version, status, required images and generated files. Keep the ID stable across releases. |
-| `src/host/` | Mirror an existing engine `.c`, `.h` or `.inc` file to replace it in the temporary build. |
+| [src/game.c](src/game.c) | Register one game with a table of level IDs and engine callbacks. Keep additional headers in `src/game/`. |
 | `src/assets/` | Supply ordinary `.png`, `.bin`, `.dat` or `.rgba` files. Declare them under `assets/` in the manifest's `outputs`. |
 
 The SDK controls the compiler, engine, build steps and launch command. A campaign cannot provide an installer, shell hook, alternate toolchain or launch command. The compiled game runs native code with your permissions. Review the exact source before building or playing it. Keep local build directories and toolchains under your own control.

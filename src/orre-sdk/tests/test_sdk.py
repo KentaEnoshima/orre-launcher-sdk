@@ -38,30 +38,30 @@ class Campaign(unittest.TestCase):
     def test_scriptless_starter(self):
         for name in ("orre", "src/orre-sdk", "src/build.sh", "src/play.sh", "build.sh", "play.sh", "LICENSE"):
             self.assertFalse((self.root / name).exists())
-        for name in ("src/build.sh", "src/play.sh", "src/host/tool.py", "src/assets/inject.dll", "src/host/CMakeLists.txt"):
+        for name in ("src/build.sh", "src/play.sh", "src/game/tool.py", "src/assets/inject.dll", "src/game/CMakeLists.txt"):
             path = self.root / name
             path.write_text("unexpected")
             with self.assertRaisesRegex(ValueError, "Unsupported source"):
                 sdk.project(self.root)
             path.unlink()
 
-    def test_overlay_uses_existing_sources_and_declared_data(self):
-        work = self.root.parent / "engine"
-        (work / "host").mkdir(parents=True)
-        (self.root / "src/host/game.c").write_text("int demo;")
+    def test_game_registration_and_declared_data(self):
+        (self.root / "src/game/levels.h").write_text("int demo;")
         (self.root / "src/assets/map.bin").write_bytes(b"map")
         with self.assertRaisesRegex(ValueError, "List every"):
             sdk.project(self.root)
         self.data["outputs"] = ["assets/map.bin"]
         self.file.write_text(json.dumps(self.data))
-        with self.assertRaisesRegex(ValueError, "Unknown engine source"):
-            sdk.overlay(self.root, sdk.project(self.root), work)
-        (work / "host/game.c").touch()
-        sdk.overlay(self.root, sdk.project(self.root), work)
-        self.assertEqual((work / "host/game.c").read_text(), "int demo;")
+        with patch("sdk.subprocess.run") as run:
+            sdk.overlay(self.root, sdk.project(self.root), self.root.parent / "engine")
+            self.assertEqual(run.call_args.args[0][3], str(sdk.SDK / "register.py"))
         self.assertEqual((self.root / "preview/assets/map.bin").read_bytes(), b"map")
-        (self.root / "src/host/other.c").symlink_to(self.file)
+        (self.root / "src/game/other.h").symlink_to(self.file)
         with self.assertRaisesRegex(ValueError, "Unexpected link"):
+            sdk.project(self.root)
+        (self.root / "src/game/other.h").unlink()
+        (self.root / "src/game.c").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing src/game.c"):
             sdk.project(self.root)
 
     def test_tracked_tools_cannot_run(self):

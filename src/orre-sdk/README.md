@@ -6,7 +6,7 @@ Keep the SDK separate from campaign repositories. Run these commands from the tr
 | --- | --- |
 | `./orre init ../my-quest` | Create a project without executable scripts. |
 | `./orre validate ../my-quest` | Inspect the manifest and allowed source paths offline. |
-| `./orre check ../my-quest` | Confirm the overlays match the pinned engine. |
+| `./orre check ../my-quest` | Install the game interface on the pinned engine export. |
 | `./orre build ../my-quest` | Compile the game and verify the declared files. |
 | `./orre play ../my-quest` | Start the game using its separate profile. |
 | `./orre package ../my-quest` | Export committed campaign files to `preview/<id>-<version>.tar.gz`. |
@@ -44,7 +44,7 @@ pacman -S --needed git make util-linux mingw-w64-x86_64-gcc mingw-w64-x86_64-cma
 
 ## Manifest and inputs
 
-In `orre.json`, set `sdkRelease` to the exact version in `src/orre-sdk/VERSION`. Use `sdkVersion` 1, `engine` of `xd` and `recipe` of `managed`. Set a nonempty `name`, a lowercase hyphenated `id`, a `major.minor.patch` version and a `status` of `development`, `early-access` or `stable`.
+In `orre.json`, set `sdkRelease` to the exact version in `src/orre-sdk/VERSION`. Use `sdkVersion` 1, `engine` of `xd` and `recipe` of `game`. Set a nonempty `name`, a lowercase hyphenated `id`, a `major.minor.patch` version and a `status` of `development`, `early-access` or `stable`.
 
 Declare input keys in `inputs.check`, `inputs.build` and `inputs.play`. Build must include all images used for checks or play. Play requires XD and cannot require a cartridge. The SDK checks image headers before each phase.
 
@@ -58,7 +58,7 @@ Set absolute paths in your shell. The SDK ignores project `local.env` files. Set
 
 ## Customize a campaign
 
-1. Copy an existing source file from the pinned engine into the matching path under `src/host/`. For example, edit `src/host/xd/coop.c` to replace `host/xd/coop.c` in a disposable export. Only existing `.c`, `.h` and `.inc` files are supported.
+1. Define the game descriptor and its levels in `src/game.c`. Put additional `.h` and `.inc` files in `src/game/`. See [Registering a game](../../docs/REGISTERING_GAMES.md).
 2. Add data under `src/assets/` and declare each file in `outputs`. For example, `src/assets/port/map.bin` becomes `assets/port/map.bin` in the manifest and in the game's working directory. Supported types are `.png`, `.bin`, `.dat` and `.rgba`.
 3. Use letters, digits, underscores and hyphens in path components. Use regular files without executable bits or symlinks. Keep project documentation and optional catalog artwork outside `src/`.
 4. Test with the same SDK release as the launcher. The recipe has no project-defined shell commands, Python tools or startup hooks. Projects needing new engine features should request an SDK change.

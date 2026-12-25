@@ -14,7 +14,7 @@ VERSION = (SDK / "VERSION").read_text(encoding="utf-8").strip()
 API = 1
 RELEASE = r"([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.([1-9][0-9]*))?"
 SOURCES = {"xd": "GXXE01", "colosseum": "GC6E01", "ultra": "Ultra Sun or Ultra Moon"}
-HOST = r"host/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:c|h|inc)"
+MODULE = r"game(?:[.]c|/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:h|inc))"
 ASSET = r"assets/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.](?:bin|dat|png|rgba)"
 PHASES = ("check", "build", "play")
 ID = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
@@ -49,7 +49,7 @@ def project(root):
     require(type(data["sdkVersion"]) is int and data["sdkVersion"] == API, f"Expected sdkVersion {API}")
     check_release(data["sdkRelease"])
     require(data["sdkRelease"] == VERSION, f"Expected SDK {VERSION}")
-    require(data["engine"] == "xd" and data["recipe"] == "managed", "Expected the XD campaign recipe")
+    require(data["engine"] == "xd" and data["recipe"] == "game", "Expected the registered XD game recipe")
     require(isinstance(data["id"], str) and re.fullmatch(ID, data["id"]) and len(data["id"]) <= 64, "Invalid project id")
     require(isinstance(data["name"], str) and data["name"].strip() and len(data["name"]) <= 65
             and not re.search(r"[\x00-\x1f]", data["name"]), "Invalid project name")
@@ -87,9 +87,10 @@ def sources(root, data):
         require(not file.is_symlink(), f"Unexpected link: {name}")
         if file.is_dir():
             continue
-        require(file.is_file() and (re.fullmatch(HOST, name) or re.fullmatch(ASSET, name)),
+        require(file.is_file() and (re.fullmatch(MODULE, name) or re.fullmatch(ASSET, name)),
                 f"Unsupported source: {name}")
         result[name] = file
+    require("game.c" in result, "Missing src/game.c registration")
     require({k for k in result if k.startswith("assets/")} == set(data["outputs"]),
             "List every file under src/assets in outputs")
     return result
@@ -97,15 +98,14 @@ def sources(root, data):
 
 def overlay(root, data, work):
     for name, file in sources(root, data).items():
-        target = work / name if name.startswith("host/") else root / "preview" / name
-        base = work if name.startswith("host/") else root
-        require(all(not (base / part).is_symlink() for part in [target.relative_to(base),
-                *target.relative_to(base).parents]), f"Unexpected link in {name}")
-        if name.startswith("host/"):
-            require(target.is_file(), f"Unknown engine source: {name}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
+        if not name.startswith("assets/"):
+            continue
+        target = root / "preview" / name
+        rel = target.relative_to(root)
+        require(all(not (root / part).is_symlink() for part in [rel, *rel.parents]), f"Unexpected link in {name}")
+        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, target)
+    subprocess.run([sys.executable, "-I", "-B", str(SDK / "register.py"), str(root), str(work)], check=True)
 
 
 def check_input(key):
@@ -140,12 +140,13 @@ def init(directory):
             "Use a lowercase project id, e.g. my-quest")
     require(SDK not in directory.resolve().parents, "Create the project outside the SDK folder")
     directory.mkdir()
-    (directory / "src/host").mkdir(parents=True)
+    (directory / "src/game").mkdir(parents=True)
+    shutil.copyfile(SDK.parent / "game.c", directory / "src/game.c")
     (directory / "src/assets").mkdir()
     (directory / ".gitattributes").write_text("*.c text eol=lf\n*.h text eol=lf\n", encoding="utf-8")
     data = {
         "sdkVersion": API, "sdkRelease": VERSION, "id": slug, "name": slug.replace("-", " ").title(),
-        "version": "0.1.0", "status": "development", "engine": "xd", "recipe": "managed",
+        "version": "0.1.0", "status": "development", "engine": "xd", "recipe": "game",
         "inputs": {"check": [], "build": ["xd"], "play": ["xd"]}, "outputs": [],
     }
     (directory / "orre.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -174,11 +175,11 @@ def package(root, data):
         if name.startswith("src/"):
             if root == SDK.parent.parent and name.startswith("src/orre-sdk/"):
                 continue
-            require(re.fullmatch(HOST, name[4:]) or re.fullmatch(ASSET, name[4:]),
+            require(re.fullmatch(MODULE, name[4:]) or re.fullmatch(ASSET, name[4:]),
                     f"Remove unsupported source: {name}")
         require(meta.startswith("100644 "), f"Expected regular data: {name}")
         selected.add(name)
-    require("orre.json" in selected, "Commit the project manifest first")
+    require({"orre.json", "src/game.c"} <= selected, "Commit the project manifest and game entry point first")
     require(not git("status", "--porcelain", "--", "orre.json", "src"), "Commit your project source before packaging")
     stem = f'{data["id"]}-{data["version"]}'
     preview = root / "preview"

@@ -27,4 +27,4 @@ The tag workflow checks the version and runs the offline tests on Linux and macO
 
 ## Update a campaign
 
-Install the reviewed SDK alongside the project. Move native replacements to `src/host` and declared data to `src/assets`. Remove the old project SDK, shell scripts and command wrappers. Set `recipe` to `managed`, update `sdkRelease` and validate from the SDK folder. Review and test before publishing a new project commit. The launcher team registers the exact commit manually.
+Install the reviewed SDK alongside the project. Register a game in `src/game.c`. Move additional headers to `src/game` and declared data to `src/assets`. Remove the old project SDK, shell scripts and command wrappers. Set `recipe` to `game`, update `sdkRelease` and validate from the SDK folder. Review and test before publishing a new project commit. The launcher team registers the exact commit manually.
